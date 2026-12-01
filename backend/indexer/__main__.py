@@ -13,6 +13,7 @@ import logging
 import time
 
 import config
+import logsetup
 from chain import networks
 from indexer.core import Indexer
 
@@ -26,9 +27,12 @@ def main(argv=None):
     ap.add_argument("--from-deploy", action="store_true", help="re-index everything from the deployment block")
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--interval", type=float, default=15.0)
-    ap.add_argument("--chunk", type=int, default=2000, help="blocks per eth_getLogs call")
+    # public RPCs cap the log window (sepolia.base.org: 500 blocks, docs/ops.md); INDEXER_CHUNK overrides it
+    ap.add_argument(
+        "--chunk", type=int, default=int(config.env("INDEXER_CHUNK", "1000")), help="blocks per eth_getLogs"
+    )
     args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logsetup.setup("indexer")
 
     indexers = [Indexer(networks.get(n), chunk=args.chunk) for n in (args.network or config.CHAIN_NETWORKS)]
     for ix in indexers:

@@ -27,6 +27,7 @@ CPU_INT8 = env("MINTGATE_CPU_INT8", "0") == "1"  # rejected by benchmark/int8_ga
 # CPU profile: ONNX Runtime fp32 export (benchmark/onnx_backbones.py; parity cosine >= 0.999999,
 # 1.2-1.8x faster than PyTorch eager on 2 threads). Opt-in until verified on Linux (Phase 7).
 CPU_ONNX = env("MINTGATE_CPU_ONNX", "0") == "1"  # off: crashes next to the copy engine on Windows
+FETCH_REPIN = env("MINTGATE_FETCH_REPIN", "0") == "1"  # fetch_vision may replace the pinned SHA-256
 
 REGISTRY = {
     # key: (hub id, family, licence)
@@ -51,12 +52,16 @@ def fetch_vision(key: str, force=False):
 
     hub, family, _ = REGISTRY[key]
     dest = BACKBONE_DIR / key
-    if (dest / "manifest.json").exists() and not force:
+    # manifest.json (+ configs) are in git, the weights are not: a fresh clone has a manifest but no
+    # weights, so "present" means the weights file exists. _write checks it against the pinned SHA-256.
+    if (dest / "model.safetensors").exists() and (dest / "manifest.json").exists() and not force:
         return dest
     dest.mkdir(parents=True, exist_ok=True)
-    cfg = AutoConfig.from_pretrained(hub)
-    (cfg.vision_config if family != "dino" else cfg).save_pretrained(dest)
-    AutoImageProcessor.from_pretrained(hub).save_pretrained(dest)
+    if force or not (dest / "config.json").exists():
+        cfg = AutoConfig.from_pretrained(hub)
+        (cfg.vision_config if family != "dino" else cfg).save_pretrained(dest)
+    if force or not (dest / "preprocessor_config.json").exists():
+        AutoImageProcessor.from_pretrained(hub).save_pretrained(dest)
     from huggingface_hub import hf_hub_download
 
     fs = HfFileSystem()
@@ -125,11 +130,18 @@ def _write(dest, tensors, hub, family):
     from safetensors.torch import save_file
 
     out = dest / "model.safetensors"
+    man_path = dest / "manifest.json"
+    pinned = json.loads(man_path.read_text()) if man_path.exists() else {}
     save_file(tensors, str(out))
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
-    (dest / "manifest.json").write_text(
-        json.dumps({"hub_id": hub, "family": family, "tensors": len(tensors), "sha256": digest}, indent=2)
-    )
+    if pinned.get("sha256") and pinned["sha256"] != digest and not FETCH_REPIN:
+        out.unlink()
+        raise RuntimeError(
+            f"{dest.name}: fetched weights have SHA-256 {digest}, the manifest pins {pinned['sha256']}"
+            " (set MINTGATE_FETCH_REPIN=1 only for a deliberate model change)"
+        )
+    pinned.update({"hub_id": hub, "family": family, "tensors": len(tensors), "sha256": digest})
+    man_path.write_text(json.dumps(pinned, indent=2))
     return dest
 
 

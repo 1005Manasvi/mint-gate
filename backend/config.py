@@ -133,7 +133,20 @@ RATE_ANALYZE_PER_HOUR = int(env("RATE_ANALYZE_PER_HOUR", "60"))  # per client IP
 RATE_ATTEST_PER_DAY = int(env("RATE_ATTEST_PER_DAY", "20"))  # per client IP (attestations pin to IPFS)
 # Flask-Limiter storage; shared by every API instance. "memory://" only for tests.
 RATELIMIT_STORAGE_URI = env("RATELIMIT_STORAGE_URI", REDIS_URL)
-TRUSTED_PROXIES = int(env("TRUSTED_PROXIES", "0"))  # 1 behind HF Spaces / nginx
+TRUSTED_PROXIES = int(env("TRUSTED_PROXIES", "0"))  # 1 behind Container Apps ingress / Caddy / a tunnel
+# Strict-Transport-Security: on by default in production (HTTPS-only ingress), off for local http://.
+HSTS = env("HSTS", "1" if IS_PRODUCTION else "0") == "1"
+
+# ---- Operations (Phase 7): alerts posted by `python -m ops.monitor` -----------------------------
+ALERT_WEBHOOK_URL = env("ALERT_WEBHOOK_URL", "")  # secret; empty = DISCORD_WEBHOOK_URL
+ALERT_ERROR_RATE = float(env("ALERT_ERROR_RATE", "0.05"))  # share of 5xx responses over the window
+ALERT_MIN_REQUESTS = int(env("ALERT_MIN_REQUESTS", "20"))  # below this many requests: no rate alert
+ALERT_WINDOW_MIN = int(env("ALERT_WINDOW_MIN", "10"))
+ALERT_QUEUE_DEPTH = int(env("ALERT_QUEUE_DEPTH", "20"))  # queued analysis jobs
+ALERT_QUEUE_AGE_S = int(env("ALERT_QUEUE_AGE_S", "600"))  # oldest queued job (worker scaled to 0 / dead)
+ALERT_MIN_BALANCE_ETH = float(env("ALERT_MIN_BALANCE_ETH", "0.01"))  # verifier wallet, per network
+ALERT_INDEXER_LAG_S = int(env("ALERT_INDEXER_LAG_S", "1800"))  # cursor not advanced for this long
+ALERT_REPEAT_S = int(env("ALERT_REPEAT_S", "21600"))  # re-post a still-firing alert after 6 h
 
 # ---- Wallet sign-in (SIWE, EIP-4361) ---------------------------------------------------------
 SESSION_TTL_S = int(env("SESSION_TTL_S", "3600"))

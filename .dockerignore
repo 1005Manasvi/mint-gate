@@ -1,0 +1,27 @@
+# Whitelist: only what the images need enters the build context (never .env files, data,
+# storage, local model weights, node_modules or the venv).
+*
+!deploy/requirements-api.txt
+!deploy/requirements-deploy.txt
+!deploy/entrypoint.sh
+!frontend/
+!backend/
+
+# inside backend/: no secrets, data, runtime storage, tests or training-only artefacts
+**/.env
+**/.env.*
+**/__pycache__
+backend/data/
+backend/storage/
+backend/tests/
+backend/demo_samples/*.zip
+backend/model/**/*.safetensors
+backend/model/**/*.onnx
+backend/model/**/*.pt
+backend/model/**/*.part
+backend/model/**/*.pth.tar
+backend/model/ai_features.npz
+backend/model/*progress*.json
+backend/chain/deployment.local.json
+backend/chain/deployments/localhost.json
+frontend/tests/

@@ -1,0 +1,43 @@
+# Weekly dependency updates (security updates arrive as soon as an advisory is published).
+# Python pins live in deploy/requirements-deploy.txt (worker) and deploy/requirements-api.txt (API):
+# keep shared pins identical when merging an update.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /deploy
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+    ignore:
+      # model-bearing stack: a major bump changes features -> re-run the benchmarks first (CLAUDE.md)
+      - dependency-name: torch
+      - dependency-name: torchvision
+      - dependency-name: transformers
+        update-types: [version-update:semver-major]
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+  - package-ecosystem: npm
+    directory: /Blockchain
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    ignore:
+      # deployed contracts are verified against exact compiler + OpenZeppelin versions
+      - dependency-name: "@openzeppelin/contracts"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]

@@ -17,7 +17,8 @@
     /api/disputes/...              dispute flow: reporter evidence, reviewer reasons (disputes/api.py)
     /api/explorer/..., /api/governance/...   public explorer + Safe proposals (explorer.py)
     GET  /explorer                 public explorer page (stats, policy history, governance)
-    GET  /healthz                  liveness probe
+    GET  /healthz                  liveness probe (the process answers; no dependency checks)
+    GET  /readyz                   readiness probe (Postgres, Redis, schema at the Alembic head)
 
 The models run in workers (`python -m jobs.worker`), chain state comes from the indexer
 (`python -m indexer`). The server never mints and never pays for mints.
@@ -48,6 +49,8 @@ import auth
 import config
 import db
 import explorer
+import logsetup
+import metrics
 from chain import ipfs, metadata, networks, registry
 from chain.eip712 import Verdict, sign_verdict
 from chain.registry import ChainUnavailable
@@ -62,8 +65,9 @@ from jobs import queue as jq
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/javascript", ".mjs")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logsetup.setup("api")
 log = logging.getLogger("mintgate")
+req_log = logging.getLogger("mintgate.request")
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_UPLOAD_BYTES + 64 * 1024
@@ -121,7 +125,7 @@ def build_csp() -> str:
         "default-src 'self'; img-src 'self' data: blob: https:; script-src 'self'; "
         "style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
         f"connect-src {' '.join(connect)}; object-src 'none'; base-uri 'none'; form-action 'self'; "
-        "frame-ancestors 'self' https://huggingface.co https://*.hf.space"
+        "frame-ancestors 'none'"
     )
 
 
@@ -133,6 +137,51 @@ def security_headers(resp):
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["X-Frame-Options"] = "DENY"
+    if config.HSTS:  # production behind HTTPS only (Container Apps ingress / Caddy)
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return resp
+
+
+# ---- request log + metrics -------------------------------------------------------------------
+
+REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+QUIET_PATHS = ("/healthz", "/readyz", "/static/", "/api/samples")
+
+
+@app.before_request
+def _start_request():
+    g.t0 = time.perf_counter()
+    rid = request.headers.get("X-Request-ID", "")
+    g.request_id = rid if REQUEST_ID.match(rid) else uuid.uuid4().hex
+
+
+@app.after_request
+def _log_request(resp):
+    ms = round((time.perf_counter() - g.get("t0", time.perf_counter())) * 1000, 1)
+    resp.headers["X-Request-ID"] = g.get("request_id", "")
+    path = request.path
+    route = request.url_rule.rule if request.url_rule else "<unmatched>"
+    if not path.startswith(QUIET_PATHS):
+        metrics.record_request(resp.status_code, ms)
+    level = logging.DEBUG if path.startswith(QUIET_PATHS) and resp.status_code < 500 else logging.INFO
+    # the path only: query strings are never logged
+    req_log.log(
+        level,
+        "%s %s %s %.1f ms",
+        request.method,
+        path,
+        resp.status_code,
+        ms,
+        extra={
+            "request_id": g.get("request_id"),
+            "method": request.method,
+            "path": path,
+            "route": route,
+            "status": resp.status_code,
+            "duration_ms": ms,
+        },
+    )
     return resp
 
 
@@ -194,8 +243,40 @@ def sample_file(name):
 
 @app.get("/healthz")
 def healthz():
+    """Liveness: the process answers. Dependencies are /readyz's job (a Postgres blip must not
+    make the platform restart every API container)."""
+    return jsonify({"ok": True})
+
+
+_SCHEMA_HEAD = None
+
+
+def _schema_head():
+    global _SCHEMA_HEAD
+    if _SCHEMA_HEAD is None:
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        cfg = Config(str(config.BACKEND_DIR / "alembic.ini"))
+        cfg.set_main_option("script_location", str(config.BACKEND_DIR / "migrations"))
+        _SCHEMA_HEAD = ScriptDirectory.from_config(cfg).get_current_head()
+    return _SCHEMA_HEAD
+
+
+@app.get("/readyz")
+def readyz():
+    """Readiness: Postgres answers with the expected schema, Redis answers, a network is deployed."""
     ok_db, ok_redis = db.ping(), jq.ping()
-    return jsonify({"ok": ok_db and ok_redis, "db": ok_db, "redis": ok_redis}), 200 if ok_db else 503
+    schema = None
+    if ok_db:
+        try:
+            schema = db.schema_version()
+        except SQLAlchemyError:
+            schema = None
+    head = _schema_head()
+    ok = ok_db and ok_redis and schema == head and bool(networks.available())
+    body = {"ok": ok, "db": ok_db, "redis": ok_redis, "schema": schema, "schema_head": head}
+    return jsonify(body), 200 if ok else 503
 
 
 # ---- status -----------------------------------------------------------------------------

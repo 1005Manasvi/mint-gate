@@ -24,9 +24,9 @@ def enabled(kind: str) -> bool:
     return {"dispute": config.NOTIFY_DISPUTES, "review": config.NOTIFY_REVIEWS}.get(kind, False)
 
 
-def post(text: str) -> bool:
+def post(text: str, url: str | None = None) -> bool:
     """Send one message. Raises on HTTP errors so the job is retried; returns False when disabled."""
-    url = config.DISCORD_WEBHOOK_URL
+    url = url or config.DISCORD_WEBHOOK_URL
     if not url:
         return False
     r = requests.post(url, json={"content": text[:MAX_LEN], "allowed_mentions": {"parse": []}}, timeout=10)

@@ -1,0 +1,8 @@
+# Accepted Trivy findings: one id per line, each with the reason, an expiry (Trivy re-reports it after
+# that date) and the plan. Review on every expiry.
+
+# torch 2.6.0: memory corruption in the torch.load(weights_only=True) unpickler (fixed in 2.10.0).
+# Not reachable: the runtime never calls torch.load. Weights are safetensors; SSCD is loaded with
+# torch.jit.load from a file whose SHA-256 is pinned (detection/fingerprints.py). Plan: move to torch
+# 2.10 behind the model benchmarks (a framework bump can shift features; CLAUDE.md model rules).
+CVE-2026-24747 exp:2027-03-01

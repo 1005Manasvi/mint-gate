@@ -47,6 +47,12 @@ def session() -> Session:
         s.close()
 
 
+def schema_version() -> str | None:
+    """The Alembic revision the database is at (None before the first migration)."""
+    with engine().connect() as c:
+        return c.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+
 def ping() -> bool:
     try:
         with engine().connect() as c:

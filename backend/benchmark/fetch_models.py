@@ -5,6 +5,7 @@
   ALIKED-n16 (BSD-3) + LightGlue-ALIKED (Apache) -> torch hub cache (what kornia loads)
 
 Run from backend/:   python -m benchmark.fetch_models [--only sscd,dinov2,aliked]
+                     (--only sscd,dinov2-small = what the deployed copy engine needs)
 """
 
 import argparse
@@ -19,6 +20,9 @@ COPYDET_DIR = MODEL_DIR / "copydet"
 SSCD_URL = "https://dl.fbaipublicfiles.com/sscd-copy-detection/sscd_disc_mixup.torchscript.pt"
 SSCD_FILE = COPYDET_DIR / "sscd_disc_mixup.torchscript.pt"
 DINOV2 = ("facebook/dinov2-small", "facebook/dinov2-base")
+# The reference index (reference_items.dino) was built with this snapshot: a different upstream
+# revision would shift every fingerprint, so a deployment fetch must resolve to exactly this commit.
+DINOV2_SMALL_REVISION = "ed25f3a31f01632728cabb09d1542f84ab7b0056"
 
 
 def download(url: str, dest: Path, chunk=1 << 20, retries=20):
@@ -72,10 +76,11 @@ def main():
             except Exception as e:  # noqa: BLE001 - flaky network, retry anything
                 print(f"[fetch] ALIKED / LightGlue: attempt {attempt + 1} failed ({e})", flush=True)
                 time.sleep(10)
-    if "dinov2" in only:
+    repos = DINOV2 if "dinov2" in only else DINOV2[:1] if "dinov2-small" in only else ()
+    if repos:  # dinov2-small: the runtime model only (deployment images)
         from huggingface_hub import snapshot_download
 
-        for repo in DINOV2:
+        for repo in repos:
             for attempt in range(20):  # snapshot_download resumes partial files itself
                 try:
                     p = snapshot_download(repo, allow_patterns=["*.json", "*.safetensors"])
@@ -84,6 +89,12 @@ def main():
                 except Exception as e:  # noqa: BLE001 - flaky network, retry anything
                     print(f"[fetch] {repo}: attempt {attempt + 1} failed ({e})", flush=True)
                     time.sleep(10)
+            else:
+                raise RuntimeError(f"download failed: {repo}")
+            if repo == DINOV2[0] and Path(p).name != DINOV2_SMALL_REVISION:
+                raise RuntimeError(
+                    f"{repo} resolved to {Path(p).name}, the index was built with {DINOV2_SMALL_REVISION}"
+                )
 
 
 if __name__ == "__main__":

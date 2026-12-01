@@ -61,6 +61,9 @@ def test_copymint_pairing():
 def test_as_upload_keeps_acceptable_files_and_shrinks_the_rest(monkeypatch):
     import io
 
+    import pytest
+
+    pytest.importorskip("pyarrow", reason="training dependency (ai_nft_data imports oos_data); not in the deploy image")
     import config
     from training.ai_nft_data import as_upload
 

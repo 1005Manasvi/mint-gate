@@ -1,7 +1,7 @@
 # Pinned to the exact versions the app was tested with locally.
 # torch==2.6.0 / torchvision==0.21.0 (CPU wheels) are installed separately in the Dockerfile.
 numpy==2.5.3
-Pillow==12.3.0
+Pillow==13.0.0
 opencv-python-headless==5.0.0.93
 imagehash==4.3.2
 pdqhash==0.2.8

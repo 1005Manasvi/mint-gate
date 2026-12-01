@@ -119,6 +119,18 @@ def analyse_submission(sid: str) -> dict:
     raw_path.unlink(missing_ok=True)
 
     decision = report["decision"]
+    log.info(
+        "analysis %s: %s (%s ms)",
+        sid,
+        decision,
+        report.get("timing_ms"),
+        extra={
+            "job_id": sid,
+            "decision": decision,
+            "score": report.get("score"),
+            "duration_ms": report.get("timing_ms"),
+        },
+    )
     if decision == "REVIEW" and notify.enabled("review"):
         try:
             jq.enqueue_chain("notify_review", sid)

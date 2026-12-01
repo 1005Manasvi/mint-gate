@@ -334,3 +334,56 @@ and anything the next phase must know. Keep entries brief: this file is read at 
 - **Open / for Phase 7:** run the indexer for Base Sepolia (never indexed yet, ~3.6M blocks); disputes have no
   on-chain timeout (immutable registry); testnet verifier + reviewer are still the deployer key; Safe proposals are
   stored in the app DB (no Safe Transaction Service, which needs an API key); larger copymint references (5b).
+
+## Phase 7, part 1: everything except Azure (done, 2026-12-01)
+Azure for Students is not set up yet (`az login`: no account), so the Azure tasks are written and validated
+offline but not deployed. Hosting must cost $0 (owner, 2026-11-29): no paid tier anywhere.
+- **Images** (`deploy/Dockerfile`, targets `api` 160 MB compressed / no torch, `worker` 3.7 GB with CPU torch +
+  models baked in; roles via `deploy/entrypoint.sh`: api | worker | chain | indexer | monitor | tick | migrate).
+  `.github/workflows/images.yml`: build → smoke test (imports, models load offline) → Trivy → push to GHCR on main /
+  tags. Weights are fetched at build time and must match the SHA-256 pinned in git. **Bug fixed:** `fetch_vision`
+  skipped whenever `manifest.json` existed (tracked in git), so a fresh clone could never fetch the AI-detector
+  weights; now it fetches the missing weights and refuses a hash mismatch (`MINTGATE_FETCH_REPIN=1` for deliberate
+  changes). Verified: CLIP-B/32 and SigLIP 2 re-fetched from scratch reproduce the pinned SHA-256. DINOv2-S pinned
+  to revision `ed25f3a3…` (`--only sscd,dinov2-small`). Local builds can reuse weights:
+  `--build-context models=<dir>`. pip removed from the runtime images.
+- **Security:** Trivy (pinned by commit to trivy-action v0.35.0 + Trivy v0.69.3: the only versions not hijacked in
+  the March 2026 supply-chain attack, CVE-2026-33634) on both images and as a repo scan (vuln, secret, misconfig)
+  in CI; SARIF to the Security tab. Found + fixed: **Pillow 12.3.0 CRITICAL/HIGH → 13.0.0** (all 201 Linux tests
+  pass with it, incl. the canonical-hash vector), old system setuptools. Accepted: torch 2.6 CVE-2026-24747
+  (`torch.load` unpickler; never called at runtime) in `.trivyignore` until 2027-03-01. Dependabot (pip, npm,
+  Docker, Actions; torch / transformers majors excluded: benchmark first). HSTS in production, `X-Frame-Options:
+  DENY`, CSP `frame-ancestors 'none'` (HF Spaces framing removed), CORS stays closed (tested). `deploy/hf_space.py` deleted.
+- **Observability:** `/healthz` = liveness only, new `/readyz` (Postgres, Redis, schema at the Alembic head,
+  network deployed); JSON logs (`logsetup.py`, `LOG_FORMAT=json`) with `X-Request-ID`, route, status, duration;
+  per-minute request / 5xx counters in Redis (`metrics.py`); `python -m ops.monitor` alerts to Discord (db / redis
+  down, error rate > 5 %, queue depth > 20, oldest job > 10 min, verifier balance < 0.01 ETH, indexer lag > 30 min;
+  dedup + repeat 6 h + resolved). **Test alert posted to Discord (2026-12-01)**; the dry run against the live data
+  correctly fired only `indexer:baseSepolia`.
+- **Azure (written, not deployed):** `deploy/azure/main.bicep` (lint-clean) + idempotent `deploy.ps1`: VNet (free;
+  needed for Redis TCP ingress) + Container Apps (API 0–2, worker 0–1 via KEDA on `rq:queue:analysis`, Redis
+  container, `tick` cron job every 5 min = indexer --once + chain --burst + monitor --once, `migrate` job), Postgres
+  B1ms + pgvector, Azure Files, Key Vault (RBAC) + managed identity, Log Analytics capped at 0.15 GB/day,
+  $10 budget alert. Expected ~$3–9 / month of the $100 credit (`docs/deploy.md`). `jobs.worker --burst` now first
+  moves due retries onto the queue (else a burst run would skip them).
+- **Load test** (Locust, `loadtest/`, real SIWE + signed uploads, compose stack with the production images, live
+  index, one CPU worker with 2 threads): submit p95 ≤ 76 ms at 1–8 users; one worker saturates at **0.55 analyses/s**;
+  end-to-end p50 2.1 s (1 user) / 6.2 s (4) / 13 s (8); 0 failures in ~300 analyses. **ONNX on Linux: works** (no
+  crash next to the copy engine), +7 % throughput; kept off (+720 MB image).
+- **Indexer:** Sepolia caught up (cursor was stale since 2026-11-10); Base Sepolia being backfilled for the first
+  time. Public RPC limits measured (docs/ops.md): Sepolia publicnode prunes logs, `sepolia.base.org` ≤ 500 blocks;
+  backend RPC defaults → Tenderly public gateways. `INDEXER_CHUNK` (default 1000).
+- **Tests:** 201 fast pytest pass in the Linux worker image (+17 `test_ops.py`); the pyarrow-dependent 5b test now
+  skips without training deps (it failed in CI's environment since 5b).
+- **Docs:** `docs/deploy.md` (architecture, costs, fallbacks, load test), `docs/ops.md` (health, alerts, secret
+  rotation, incidents, backups, RPCs), `docs/resume.md`, `docs/demo-script.md`; README deployment section + diagram.
+- **Local environment findings:** Windows Application Control now blocks `c2pa_c.dll` (and pre-commit): every
+  analysis test fails on the laptop, so run pytest in the Linux image (command in PROGRESS / CLAUDE.md). Port 5432 is
+  taken by another project's Postgres: run compose with `POSTGRES_PORT=5433`. The laptop rebooted once mid-run.
+- **Owner actions:** (1) create Azure for Students + `az login`; (2) after the first `images.yml` run, make the two
+  GHCR packages public; (3) then: `deploy\azure\deploy.ps1` (Claude can run it); (4) record the demo
+  (`docs/demo-script.md`) → `assets/demo.gif`; (5) decide about 276 load-test chain jobs left in the local Redis
+  `rq:queue:chain` (138 REVIEW anchors + 138 Discord notices from 2026-12-01 16:01–16:22 UTC): delete them before
+  any chain worker runs against the local Redis, or they will spend Base Sepolia gas and post to Discord.
+- **Open (part 2, Azure):** deploy, measure p95 on B1ms with the full index, live URL in README, analyse → attest →
+  mint on the deployment, monitoring alert test on Azure, budget alert check.

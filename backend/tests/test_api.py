@@ -171,9 +171,15 @@ def test_rate_limit(server, submit, monkeypatch):
 
 def test_security_headers_and_health(client):
     resp = client.get("/healthz")
-    assert resp.get_json() == {"ok": True, "db": True, "redis": True}
+    assert resp.get_json() == {"ok": True}
     assert "script-src 'self'" in resp.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in resp.headers["Content-Security-Policy"]
     assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert len(resp.headers["X-Request-ID"]) == 32
+    # CORS stays locked: the API never grants cross-origin reads
+    resp = client.get("/api/status", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in resp.headers
 
 
 # ---- verdicts, review, attestations ------------------------------------------------------------

@@ -1,0 +1,92 @@
+# Full Mint-Gate stack from the production images, layered on docker-compose.yml (Postgres +
+# Redis, same volumes: the dev database with the on-chain index is reused as is).
+#
+#   docker compose -f docker-compose.yml -f deploy/compose.prod.yml up -d
+#   docker compose -f docker-compose.yml -f deploy/compose.prod.yml --profile tunnel up -d   (+ public URL)
+#
+# Used for: the local production-like run (load test, Linux checks) and the $0 fallback hosting
+# (a laptop + Cloudflare quick tunnel, or an Oracle Always Free VM): docs/deploy.md.
+# Paths are relative to the repo root (Compose resolves them from the first -f file).
+# Secrets come from backend/.env (env_file, never baked into an image); container-specific values
+# below override it. Images: MINTGATE_IMAGE_API / MINTGATE_IMAGE_WORKER (default: local dev tags).
+
+x-app: &app
+  image: ${MINTGATE_IMAGE_API:-mint-gate-api:dev}
+  env_file: ./backend/.env
+  restart: unless-stopped
+  environment: &app-env
+    APP_ENV: production
+    LOG_FORMAT: json
+    DATABASE_URL: postgresql+psycopg://mintgate:${POSTGRES_PASSWORD:-mintgate}@postgres:5432/mintgate
+    REDIS_URL: redis://redis:6379/0
+    PUBLIC_BASE_URL: ${MINTGATE_PUBLIC_URL:-http://127.0.0.1:8080}
+    SIWE_DOMAINS: ${MINTGATE_SIWE_DOMAINS:-127.0.0.1:8080,localhost:8080}
+    CHAIN_NETWORKS: ${CHAIN_NETWORKS:-baseSepolia,sepolia}
+    RPC_URL_SEPOLIA: ${RPC_URL_SEPOLIA:-https://sepolia.gateway.tenderly.co}
+    RPC_URL_BASESEPOLIA: ${RPC_URL_BASESEPOLIA:-https://base-sepolia.gateway.tenderly.co}
+    DEFAULT_NETWORK: ${DEFAULT_NETWORK:-baseSepolia}
+    TRUSTED_PROXIES: "1"
+    HSTS: ${HSTS:-0}
+    RATE_ANALYZE_PER_HOUR: ${RATE_ANALYZE_PER_HOUR:-60}
+    ANCHOR_FAILED_VERDICTS: ${ANCHOR_FAILED_VERDICTS:-1}
+  volumes:
+    - ${MINTGATE_STORAGE:-./backend/storage}:/data/storage
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["api"]
+    ports:
+      - "127.0.0.1:${MINTGATE_PORT:-8080}:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    image: ${MINTGATE_IMAGE_WORKER:-mint-gate-worker:dev}
+    command: ["worker"]
+    environment:
+      <<: *app-env
+      OMP_NUM_THREADS: ${WORKER_THREADS:-2}
+      MINTGATE_CPU_ONNX: ${MINTGATE_CPU_ONNX:-0}
+    volumes:
+      - ${MINTGATE_STORAGE:-./backend/storage}:/data/storage
+      - ${MINTGATE_SEED_DIR:-./backend/data/merged/originals_cleaned}:/data/reference/seed:ro
+      - ${MINTGATE_ART_DIR:-./backend/data/realworld/images}:/data/reference/art:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  chain:
+    <<: *app
+    command: ["chain"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  indexer:
+    <<: *app
+    command: ["indexer", "--interval", "30"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  monitor:
+    <<: *app
+    command: ["monitor", "--interval", "300"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Public HTTPS URL without an account (https://<random>.trycloudflare.com, printed in its log).
+  # Put that host into MINTGATE_PUBLIC_URL / MINTGATE_SIWE_DOMAINS and recreate `api` + `worker`.
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    command: ["tunnel", "--no-autoupdate", "--url", "http://api:8000"]
+    restart: unless-stopped
+    depends_on: [api]

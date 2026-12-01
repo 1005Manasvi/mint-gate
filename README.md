@@ -1,6 +1,8 @@
 # Mint-Gate: AI forensics that verifies artwork *before* it becomes an  NFT
 
 [![CI](https://github.com/1005Manasvi/mint-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/1005Manasvi/mint-gate/actions/workflows/ci.yml)
+[![Images](https://github.com/1005Manasvi/mint-gate/actions/workflows/images.yml/badge.svg)](https://github.com/1005Manasvi/mint-gate/actions/workflows/images.yml)
+[![Trivy](https://img.shields.io/badge/trivy-0%20fixable%20high%20%2F%20critical-brightgreen)](docs/deploy.md)
 [![Contract coverage](https://img.shields.io/badge/contract%20coverage-100%25-brightgreen)](docs/security.md)
 [![Slither](https://img.shields.io/badge/slither-0%20high%20%2F%200%20medium-brightgreen)](docs/security.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -13,6 +15,9 @@ minted. Every verdict, including the rejections, is anchored on Ethereum.
 
 > The blockchain does not detect forgery. The AI verifies the artwork off-chain; the smart
 > contract stores the verdict and **refuses to mint** without a passing one.
+
+**Live demo:** *pending: Azure for Students deployment (`deploy/azure/`, [docs/deploy.md](docs/deploy.md)).*
+Demo video: *pending* ([shot list](docs/demo-script.md)).
 
 **Contracts v2** ([design](docs/contracts.md)): the backend *signs* EIP-712 verdicts, the artist
 submits them and mints from their own wallet, minted art can be disputed and revoked, and any
@@ -242,6 +247,35 @@ Engineering decisions worth knowing:
 - **Asynchronous and stateless.** Uploads return `202 {job_id}` in ~50 ms; RQ workers run the
   models. A killed worker's job is retried automatically; API restarts lose nothing.
 
+## Deployment and operations (Phase 7)
+
+```mermaid
+flowchart LR
+  U[Artist browser + wallet] -- HTTPS --> API[API container<br/>Flask + gunicorn<br/>scale 0-2]
+  U -- mint tx --> CH[(Sepolia / Base Sepolia<br/>Registry + NFT)]
+  API -- RQ jobs, sessions --> R[(Redis)]
+  R -- KEDA: queue length --> W[Analysis worker<br/>CPU models baked in<br/>scale 0-1]
+  API --> PG[(Postgres 16 + pgvector<br/>295k-reference index)]
+  W --> PG
+  T[tick job, every 5 min<br/>indexer + chain worker + monitor] --> PG
+  T -- REVIEW / FAIL verdicts --> CH
+  CH -- events --> T
+  T -- alerts --> D[Discord]
+  KV[Key Vault + managed identity] -. secrets .-> API & W & T
+```
+
+- **Images:** one Dockerfile, two targets (`api`: 160 MB compressed, no torch; `worker`: 3.7 GB with the models baked
+  in and SHA-256-checked), built, smoke-tested and **Trivy-scanned** by GitHub Actions, pushed to GHCR. Dependabot for
+  pip / npm / Docker / Actions.
+- **Hosting at $0:** Azure for Students (Container Apps, Postgres Flexible B1ms, Key Vault, budget alert at $10), as
+  Bicep + an idempotent deploy script; fallbacks: `deploy/compose.prod.yml` on an Oracle Always Free VM or a laptop
+  with a Cloudflare tunnel. Costs and choices: [docs/deploy.md](docs/deploy.md).
+- **Operations:** `/healthz` + `/readyz`, JSON logs with request ids, alerts (error rate, queue depth / age, verifier
+  balance < 0.01 ETH, indexer lag, Postgres / Redis down) to Discord, secret-rotation and incident runbooks:
+  [docs/ops.md](docs/ops.md).
+- **Load test** (Locust, real SIWE + signed uploads, one CPU worker): submit p95 ≤ 76 ms at any load; ~0.55
+  analyses / s per worker (end-to-end p50 2.1 s for one artist, 13 s with 8 concurrent), 0 failures.
+
 ## Repository layout
 
 | Path | Purpose |
@@ -267,7 +301,10 @@ Engineering decisions worth knowing:
 | `backend/auth.py` | Sign-In with Ethereum, Redis sessions, CSRF, signed-upload verification |
 | `frontend/` | vanilla-JS ES modules (`js/`), vendored ethers v6 (`vendor/`), main app (incl. reviewer dashboard), public token page (`token.html`: timeline, report a token), explorer (`explorer.html`) |
 | `e2e/` | Playwright browser test against a local Hardhat node (`stack.py` = whole stack with fake models) |
-| `deploy/` | production Dockerfile and deploy tooling |
+| `deploy/` | `Dockerfile` (targets `api`, `worker`), `entrypoint.sh` (roles), `compose.prod.yml` (self-hosted stack), `azure/` (Bicep + `deploy.ps1`) |
+| `backend/ops/`, `logsetup.py`, `metrics.py` | alert monitor, JSON logging, per-minute request counters |
+| `loadtest/` | Locust load test of the async analyse flow + results |
+| `docs/deploy.md`, `docs/ops.md` | hosting, costs, load test; health, alerts, secret rotation, incidents |
 | `PROJECT_REPORT.md` | full methodology and results |
 
 ## Run locally

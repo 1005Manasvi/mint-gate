@@ -1,0 +1,130 @@
+name: Images
+
+# Builds the two production images (deploy/Dockerfile targets `api` and `worker`), scans them with
+# Trivy and, on main / tags, pushes them to GitHub Container Registry (free for public repos):
+#   ghcr.io/<owner>/mint-gate-api:<sha> | :main | :<tag>
+#   ghcr.io/<owner>/mint-gate-worker:<sha> | :main | :<tag>
+# Pull requests build and scan without pushing.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "deploy/**"
+      - ".dockerignore"
+      - ".github/workflows/images.yml"
+  pull_request:
+    paths:
+      - "deploy/**"
+      - ".dockerignore"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: "Image: ${{ matrix.target }}"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      security-events: write # Trivy SARIF -> Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, worker]
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (the worker image is ~3 GB, its build stages more)
+        if: matrix.target == 'worker'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: docker/setup-buildx-action@v3
+      - name: Image name (GHCR needs lower case)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mint-gate-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=ref,event=branch
+            type=ref,event=tag
+            type=ref,event=pr
+          labels: |
+            org.opencontainers.image.title=mint-gate-${{ matrix.target }}
+            org.opencontainers.image.licenses=MIT
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (load locally for the scan)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: ${{ matrix.target }}
+          load: true
+          push: false
+          tags: scan/${{ matrix.target }}:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+      - name: Smoke test (imports, entrypoint, models present)
+        run: |
+          docker run --rm -e APP_ENV=development scan/${{ matrix.target }}:ci python -c "import server; print('api imports ok')"
+          if [ "${{ matrix.target }}" = worker ]; then
+            docker run --rm -e APP_ENV=development scan/worker:ci python -c "from detection.ai_detector import AIDetector; from detection.copy_engine import CopyEngine; AIDetector(); CopyEngine(); print('models load offline')"
+          fi
+      # trivy-action is pinned by commit: v0.35.0 is the only tag that was not hijacked in the
+      # March 2026 supply-chain attack (CVE-2026-33634); Trivy itself pinned to v0.69.3 (known good).
+      - name: Trivy (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          version: v0.69.3
+          image-ref: scan/${{ matrix.target }}:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Trivy report (HIGH + CRITICAL, SARIF)
+        if: always()
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          version: v0.69.3
+          skip-setup-trivy: true
+          image-ref: scan/${{ matrix.target }}:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-${{ matrix.target }}.sarif
+          trivyignores: .trivyignore
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.target)) != ''
+        with:
+          sarif_file: trivy-${{ matrix.target }}.sarif
+          category: trivy-image-${{ matrix.target }}
+      - name: Push
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: ${{ matrix.target }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.target }}

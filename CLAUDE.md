@@ -112,6 +112,13 @@ portfolio project. Work is split into phases: see `docs/phases/README.md`.
   miss causes; `--copy-params` for before/after), `training/ai_nft_data.py` (12 BrainDrops projects +
   Bastard GAN Punks V2 → OOS group `ai_nft:*`, originals in `data/ai_nft/raw/`, `as_upload` for > 10 MB
   files), `training.provenance_eval --nft`, `evaluate_system` categories `copymint_*` / `ai_nft_collection`.
+- **Deploy + ops (Phase 7, `docs/deploy.md`, `docs/ops.md`):** `deploy/Dockerfile` targets `api` (no torch; roles
+  api / indexer / chain / monitor / tick / migrate via `deploy/entrypoint.sh`) and `worker` (CPU torch + weights
+  baked in, SHA-256 checked at build; `--build-context models=<dir>` reuses local weights). `images.yml` → GHCR +
+  Trivy; `deploy/compose.prod.yml` = self-hosted stack on top of `docker-compose.yml` (API on :8080, optional
+  Cloudflare `tunnel` profile); `deploy/azure/main.bicep` + `deploy.ps1` (Azure for Students; not deployed yet).
+  `/healthz` liveness, `/readyz` readiness; `logsetup.py` JSON logs; `metrics.py` Redis request counters;
+  `python -m ops.monitor [--once|--test|--dry-run]` Discord alerts. Load test: `loadtest/` (Locust).
 - Results: README.md, PROJECT_REPORT.md, `docs/models.md` (model register + benchmark). Policy v5.1.0. Tests: `backend/tests/` (pytest), `Blockchain/test/` (Hardhat) + `Blockchain/test/foundry/`; security review: `docs/security.md`; governance + runbooks: `docs/governance.md`.
 
 ## Commands (Windows; venv = Python 3.12 + CUDA torch 2.6)
@@ -145,7 +152,22 @@ portfolio project. Work is split into phases: see `docs/phases/README.md`.
   `mintgate_e2e`, Redis db 15; needs compose + compiled contracts). `PW_CHANNEL=chrome` uses installed Chrome.
 - CI: `.github/workflows/ci.yml` (python, contracts [+ chain pytest], foundry, slither, e2e, lint). Accepted findings: `docs/security.md`.
 
+- Phase 7 local stack: `POSTGRES_PORT=5433 docker compose up -d` (5432 belongs to another project), then
+  `docker compose -f docker-compose.yml -f deploy/compose.prod.yml up -d migrate api worker` (never start `chain`
+  for tests: it anchors verdicts with the real verifier key). pytest on Linux (c2pa is blocked on Windows):
+  `docker run --rm -u root --network mintgate_default -v <repo>:/src -w /src -e REQUIRE_DB=1
+  -e TEST_DATABASE_URL=postgresql+psycopg://mintgate:mintgate@postgres:5432/mintgate_test -e APP_ENV=development
+  --entrypoint sh mint-gate-worker:dev -c "python -m ensurepip; python -m pip install pytest==9.2.0 'fakeredis[lua]==2.40.0'; python -m pytest -m 'not slow and not chain' backend/tests"`.
+
 ## Hard-won gotchas (do not relearn these)
+- **Phase 7:** Windows Application Control blocks `c2pa_c.dll` on this laptop: analysis tests fail locally, run them
+  in the Linux image. `aquasecurity/trivy-action` tags 0.0.1–0.34.2 and Trivy 0.69.4–0.69.6 were hijacked (March
+  2026): pin trivy-action by commit (`57a97c7e…` = v0.35.0) and Trivy v0.69.3. Public RPC limits: Sepolia publicnode
+  prunes logs, `sepolia.base.org` ≤ 500 blocks per `eth_getLogs`, drpc 100, 1rpc 50, Alchemy free 10; Tenderly public
+  gateways keep history (Base Sepolia ≥ 50k blocks). Container Apps TCP ingress (Redis) needs a custom VNet (free).
+  `fetch_vision` must not skip on a tracked manifest (fixed). pip's vendored `vendor.txt` makes scanners report
+  setuptools 70.3.0: pip is removed from the runtime images. Docker Desktop + the laptop crashed / rebooted under
+  load: long jobs must resume (the indexer resumes from its DB cursor). `python -m ensurepip` has no `-q`.
 - **Phase 6:** Sepolia now charges ~204,600 gas for a plain ETH transfer to a *new* address (state-creation
   repricing; also why contract creation costs 7×): never hard-code 21,000, always `eth_estimateGas`.
   Node's `fetch` to sourcify.dev fails intermittently (`UND_ERR_CONNECT_TIMEOUT`) while curl works: retry
