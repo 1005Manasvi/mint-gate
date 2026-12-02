@@ -387,3 +387,20 @@ offline but not deployed. Hosting must cost $0 (owner, 2026-11-29): no paid tier
   any chain worker runs against the local Redis, or they will spend Base Sepolia gas and post to Discord.
 - **Open (part 2, Azure):** deploy, measure p95 on B1ms with the full index, live URL in README, analyse → attest →
   mint on the deployment, monitoring alert test on Azure, budget alert check.
+
+## Phase 7, part 2: hosting decision + live demo (2026-12-02)
+- **Owner:** Azure for Students cannot be activated (no access). Decision: no 24/7 hosting; the project is shown
+  through the testnet contracts (always live), a recorded demo video, and a live demo on demand from the laptop
+  behind a Cloudflare quick tunnel (`deploy/start-demo.ps1`, prints the public URL; Redis db 1). Azure files kept.
+- **Live test through the tunnel (Base Sepolia):** SIWE over HTTPS → unseen Rijksmuseum painting PASS (96) →
+  attestation + IPFS → artist-paid `submitAndMint` tx `0x6c46b558…72c7dc` (492,591 gas) → **token #1** of
+  `MintGateNFTV2` on Base Sepolia → indexed, token API + page 200 (`docs/deploy.md`). First analysis after a
+  worker start: 39 s (warm up before demos).
+- Base Sepolia fully indexed for the first time (Tenderly gateway, `INDEXER_CHUNK=10000` in compose).
+- **CI on GitHub (`e2f2091`):** CI green (incl. Trivy fs); API image built, scanned, pushed to GHCR; **worker image
+  failed its smoke test on GitHub** although the same commands pass on the locally built image: cause unknown (job
+  logs need a signed-in GitHub user). The Trivy SARIF step no longer depends on a skipped setup step.
+- Disk: C: fell to 2.8 GB; Docker build cache pruned (14.6 GB inside the VHDX). The VHDX (32 GB) only shrinks with
+  an admin compaction (`wsl --shutdown`, then `Optimize-VHD` or `diskpart compact vdisk`).
+- Resume / README no longer claim an Azure deployment.
+- **Open:** worker-image CI failure (needs the job log); demo video (owner); 276 old load-test jobs in Redis db 0.

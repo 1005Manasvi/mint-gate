@@ -18,7 +18,8 @@ x-app: &app
     APP_ENV: production
     LOG_FORMAT: json
     DATABASE_URL: postgresql+psycopg://mintgate:${POSTGRES_PASSWORD:-mintgate}@postgres:5432/mintgate
-    REDIS_URL: redis://redis:6379/0
+    REDIS_URL: redis://redis:6379/${MINTGATE_REDIS_DB:-0}
+    INDEXER_CHUNK: ${INDEXER_CHUNK:-10000} # Tenderly gateways: >= 10k blocks per eth_getLogs
     PUBLIC_BASE_URL: ${MINTGATE_PUBLIC_URL:-http://127.0.0.1:8080}
     SIWE_DOMAINS: ${MINTGATE_SIWE_DOMAINS:-127.0.0.1:8080,localhost:8080}
     CHAIN_NETWORKS: ${CHAIN_NETWORKS:-baseSepolia,sepolia}
@@ -38,6 +39,7 @@ x-app: &app
 services:
   migrate:
     <<: *app
+    healthcheck: { disable: true } # the api image's HEALTHCHECK probes HTTP; this role serves none
     command: ["migrate"]
     restart: "no"
 
@@ -66,18 +68,21 @@ services:
 
   chain:
     <<: *app
+    healthcheck: { disable: true } # the api image's HEALTHCHECK probes HTTP; this role serves none
     command: ["chain"]
     depends_on:
       migrate: { condition: service_completed_successfully }
 
   indexer:
     <<: *app
+    healthcheck: { disable: true } # the api image's HEALTHCHECK probes HTTP; this role serves none
     command: ["indexer", "--interval", "30"]
     depends_on:
       migrate: { condition: service_completed_successfully }
 
   monitor:
     <<: *app
+    healthcheck: { disable: true } # the api image's HEALTHCHECK probes HTTP; this role serves none
     command: ["monitor", "--interval", "300"]
     depends_on:
       migrate: { condition: service_completed_successfully }

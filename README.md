@@ -16,8 +16,10 @@ minted. Every verdict, including the rejections, is anchored on Ethereum.
 > The blockchain does not detect forgery. The AI verifies the artwork off-chain; the smart
 > contract stores the verdict and **refuses to mint** without a passing one.
 
-**Live demo:** *pending: Azure for Students deployment (`deploy/azure/`, [docs/deploy.md](docs/deploy.md)).*
-Demo video: *pending* ([shot list](docs/demo-script.md)).
+**Live demo:** on request: the full stack runs from the production images behind a Cloudflare tunnel
+(`deploy/start-demo.ps1`; first public mint through it: Base Sepolia token
+[#1](https://sepolia.basescan.org/tx/0x6c46b5583264ad635a3dd517649873d781b4687db711151eb3a2f1298d72c7dc)).
+Demo video: *coming soon* ([shot list](docs/demo-script.md)). The contracts below are live and verified on two testnets.
 
 **Contracts v2** ([design](docs/contracts.md)): the backend *signs* EIP-712 verdicts, the artist
 submits them and mints from their own wallet, minted art can be disputed and revoked, and any
@@ -267,9 +269,10 @@ flowchart LR
 - **Images:** one Dockerfile, two targets (`api`: 160 MB compressed, no torch; `worker`: 3.7 GB with the models baked
   in and SHA-256-checked), built, smoke-tested and **Trivy-scanned** by GitHub Actions, pushed to GHCR. Dependabot for
   pip / npm / Docker / Actions.
-- **Hosting at $0:** Azure for Students (Container Apps, Postgres Flexible B1ms, Key Vault, budget alert at $10), as
-  Bicep + an idempotent deploy script; fallbacks: `deploy/compose.prod.yml` on an Oracle Always Free VM or a laptop
-  with a Cloudflare tunnel. Costs and choices: [docs/deploy.md](docs/deploy.md).
+- **Hosting at $0:** live demos run the production images on a laptop behind a Cloudflare tunnel
+  (`deploy/start-demo.ps1`, `deploy/compose.prod.yml`). Azure for Students infrastructure as code is ready but not
+  deployed (Container Apps with scale-to-zero, Postgres Flexible B1ms, Key Vault, $10 budget alert: `deploy/azure/`).
+  Costs and choices: [docs/deploy.md](docs/deploy.md).
 - **Operations:** `/healthz` + `/readyz`, JSON logs with request ids, alerts (error rate, queue depth / age, verifier
   balance < 0.01 ETH, indexer lag, Postgres / Redis down) to Discord, secret-rotation and incident runbooks:
   [docs/ops.md](docs/ops.md).

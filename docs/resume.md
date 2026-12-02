@@ -20,13 +20,14 @@ github.com/1005Manasvi/mint-gate
 - Engineered the production stack: stateless Flask API + RQ workers + reorg-safe chain indexer, Sign-In with
   Ethereum with CSRF-protected sessions, strict CSP, append-only audit log, and Docker images built, smoke-tested and
   **Trivy-scanned in CI** (GHCR).
-- Deployed on **Azure Container Apps at ~$0** (student credit): scale-to-zero API and KEDA-scaled model worker,
-  Bicep infrastructure as code, Key Vault + managed identity, structured JSON logs, and alerting on error rate, queue
-  age, indexer lag and wallet balance; load-tested the async analysis flow with Locust.
+- Containerised the stack (API image without ML deps, model worker with SHA-256-pinned weights; GHCR, Trivy) and
+  ran it publicly at **$0** behind a Cloudflare tunnel; wrote Azure infrastructure as code (Bicep: Container Apps
+  with scale-to-zero and a KEDA-scaled worker, Key Vault + managed identity); structured JSON logs and alerting on
+  error rate, queue age, indexer lag and wallet balance; load-tested the async analysis flow with Locust.
 
 Short version (one line): *Built and deployed an AI + blockchain system that blocks forged / AI-generated art
 from being minted as NFTs: benchmark-gated detectors, a 285k-NFT vector index, audited Solidity contracts under
-Safe governance, and a monitored Azure deployment.*
+Safe governance, and a monitored, containerised deployment.*
 
 Interview talking points:
 - Why the chain stores verdicts but not detection: on-chain ML is not feasible, so the trust boundary is the

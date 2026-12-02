@@ -153,3 +153,24 @@ the live 295k-reference index in Postgres, no chain worker (no testnet transacti
   (vs 0.53 / s, 6.2 s). Kept **off** in the images: +7 % throughput does not pay for +720 MB of image (slower cold
   starts at scale-to-zero) and a second artefact to pin; revisit if the worker ever stays warm.
 - Azure numbers (B1ms Postgres, Azure Files, cold starts) are to be measured after the Azure deployment.
+
+## Public demo from the laptop (chosen hosting, 2026-12-02)
+
+Azure for Students could not be activated, and nothing else hosts this stack 24/7 for $0 without a card, so the
+project is shown as: the testnet contracts (always live, source-verified), a recorded demo video, and a **live
+demo on demand** from the laptop behind a Cloudflare quick tunnel:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\start-demo.ps1        # prints https://<random>.trycloudflare.com
+powershell -ExecutionPolicy Bypass -File deploy\start-demo.ps1 -Stop
+```
+
+The URL changes on every start and only works while the laptop is on. The Azure files stay ready for later.
+
+**Verified through the tunnel on 2026-12-02** (Base Sepolia): a throwaway artist wallet signed in (SIWE over HTTPS),
+uploaded an unseen Rijksmuseum painting (`rijks_SK-A-776.jpg`, PASS, score 96), received the EIP-712 attestation
+(report + artwork pinned to IPFS, `ipfs://QmRGwtScb1aKuJibgT5AeHAHTnSPuuDsFiHTMTpgzWzEVR`) and paid its own mint:
+`submitAndMint` tx `0x6c46b5583264ad635a3dd517649873d781b4687db711151eb3a2f1298d72c7dc` (492,591 gas) → token
+**#1** of `MintGateNFTV2` on Base Sepolia `0xf45c9cB2358f1FC2D977Cff6d6661521e16349fB`, picked up by the indexer,
+token API and page HTTP 200. The first analysis after the worker started took 39 s (cold caches; ~2 s afterwards
+in the load test), so warm the worker up with one upload before a demo.
