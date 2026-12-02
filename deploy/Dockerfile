@@ -63,7 +63,8 @@ RUN HF_HOME=/tmp/hf python -c "from detection.backbones import fetch_vision as f
  && mv model/copydet/sscd_disc_mixup.torchscript.pt /weights/model/copydet/ \
  && for k in clip-b32 siglip2-b16; do mkdir -p /weights/model/backbones/$k; \
       mv model/backbones/$k/model.safetensors /weights/model/backbones/$k/; done \
- && rm -rf /weights/hf/xet /weights/hf/hub/.locks
+ && rm -rf /weights/hf/xet /weights/hf/hub/.locks \
+ && chmod -R a+rX /weights  # written by root with owner-only modes; the runtime user (uid 10001) must read them
 
 # ---- runtime: common layout ----------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime

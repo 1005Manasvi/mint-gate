@@ -398,9 +398,11 @@ offline but not deployed. Hosting must cost $0 (owner, 2026-11-29): no paid tier
   worker start: 39 s (warm up before demos).
 - Base Sepolia fully indexed for the first time (Tenderly gateway, `INDEXER_CHUNK=10000` in compose).
 - **CI on GitHub (`e2f2091`):** CI green (incl. Trivy fs); API image built, scanned, pushed to GHCR; **worker image
-  failed its smoke test on GitHub** although the same commands pass on the locally built image: cause unknown (job
-  logs need a signed-in GitHub user). The Trivy SARIF step no longer depends on a skipped setup step.
+  failed its smoke test on GitHub**: `PermissionError` on the fetched weights (written by root with owner-only modes;
+  the runtime user is uid 10001; local builds copied world-readable files, so they hid it) → `chmod -R a+rX /weights`
+  in the models stage. Trivy's SARIF step failed with `trivy: command not found` (it reused a skipped setup step):
+  fixed.
 - Disk: C: fell to 2.8 GB; Docker build cache pruned (14.6 GB inside the VHDX). The VHDX (32 GB) only shrinks with
   an admin compaction (`wsl --shutdown`, then `Optimize-VHD` or `diskpart compact vdisk`).
 - Resume / README no longer claim an Azure deployment.
-- **Open:** worker-image CI failure (needs the job log); demo video (owner); 276 old load-test jobs in Redis db 0.
+- **Open:** demo video (owner); 276 old load-test jobs in Redis db 0.
