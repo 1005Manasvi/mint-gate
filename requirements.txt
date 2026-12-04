@@ -2,7 +2,7 @@
 # GPU: install PyTorch first:
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 # The production image pins exact versions in deploy/requirements-deploy.txt.
-torch>=2.6
+torch>=2.15.0
 torchvision>=0.21
 numpy>=2
 Pillow>=12
